@@ -17,14 +17,17 @@ ID_PRESSURE = 0x04
 ID_PM25 = 0x0D
 # uint8, 1 %
 ID_HUMIDITY = 0x2E
+# uint8, no unit (light level)
+ID_LIGHT_LEVEL = 0x64
 
 
-def encode(packet_id, temperature=None, humidity=None, pressure=None, pm25=None):
+def encode(packet_id, temperature=None, humidity=None, pressure=None, pm25=None, light=None):
     """Return the advertising payload for the given measurements.
 
-    temperature in degC, humidity in % (whole percent), pressure in hPa, pm25 in ug/m3 (int).
+    temperature in degC, humidity in % (whole percent), pressure in hPa, pm25 in ug/m3 (int),
+    light as a level 0..255 (int).
     A value of None is left out. Objects are written in ascending object ID
-    order, as the BTHome format requires. The payload is at most 22 bytes,
+    order, as the BTHome format requires. The payload is at most 24 bytes,
     well under the 31 byte legacy advertising limit.
     """
     data = bytearray((ID_PACKET, packet_id & 0xFF))
@@ -37,6 +40,8 @@ def encode(packet_id, temperature=None, humidity=None, pressure=None, pm25=None)
         data += struct.pack("<BH", ID_PM25, pm25)
     if humidity is not None:
         data += struct.pack("<BB", ID_HUMIDITY, round(humidity))
+    if light is not None:
+        data += struct.pack("<BB", ID_LIGHT_LEVEL, light)
     service = UUID + bytes((DEVICE_INFO,)) + data
     # AD type 0x16: Service Data, 16-bit UUID.
     return FLAGS + bytes((len(service) + 1, 0x16)) + service

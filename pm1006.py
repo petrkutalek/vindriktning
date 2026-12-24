@@ -29,6 +29,8 @@ class PM1006:
     air_lock is held while the fan runs, so that the BME688 does not measure meanwhile.
     """
 
+    supervised = True
+
     def __init__(self, uart, fan, air_lock):
         self._uart = uart
         self._fan = fan

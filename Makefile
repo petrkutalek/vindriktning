@@ -5,7 +5,7 @@ MPY_FLAGS   ?= -O2 -march=xtensawin
 
 BUILD   := build
 
-MODULES := app pm1006 bme688 bthome config
+MODULES := app pm1006 bme688 light bthome config
 PLAIN   := main.py
 # Everything that goes to the board: the compiled modules and the plain files, all in $(BUILD).
 FILES   := $(MODULES:%=$(BUILD)/%.mpy) $(PLAIN:%=$(BUILD)/%)

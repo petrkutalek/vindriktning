@@ -17,14 +17,16 @@ Target: MicroPython 1.29 on ESP32.
 | BME688  | temperature (0.01 °C)                    | `0x02`        | 120 s            |
 | BME688  | relative humidity (1 %)                  | `0x2E`        | 120 s            |
 | BME688  | pressure (0.01 hPa)                      | `0x04`        | 120 s            |
+| PT1     | light level (0...100, no unit)           | `0x64`        | 120 s            |
 
-The two measurements run as independent `asyncio` tasks at their own intervals, so the ~29 s fan
-spin-up and sampling of the PM1006 does not delay the BME688 readings. A BME688 measurement
+The measurements run as independent `asyncio` tasks at their own intervals, so the ~29 s fan
+spin-up and sampling of the PM1006 does not delay the BME688 and light
+readings. A BME688 measurement
 waits until the fan run is over, because the airflow would disturb it, and the fan cannot start
 during a BME688 measurement either. Each task stores its latest result and hands the stored values to
 the BLE controller, which advertises them every `ADV_PERIOD_S` seconds (5 s by default) in one
-frame, independently of the measurement intervals. A third task feeds the watchdog (see Runtime
-behaviour). Gas resistance is not measured; the BME688 gas heater stays off.
+frame, independently of the measurement intervals. A separate task feeds the watchdog (see
+Runtime behaviour). Gas resistance is not measured; the BME688 gas heater stays off.
 
 ### PM2.5
 
@@ -32,6 +34,38 @@ The fan is switched on, the sensor spins up for 20 s, 5 samples are taken 2 s ap
 trimmed mean (lowest and highest sample dropped) is used. The fan is switched off afterwards.
 The UART is read without blocking: the response is collected 200 ms after each request.
 Frames are validated (header, length, checksum); invalid frames are skipped.
+
+### Light level
+
+The phototransistor PT1 (PT26-51B/TR8, board revision 3.0; revision 1 has none) connects GPIO33
+to GND, with a 47 kΩ pull-up (R6) to 3.3 V and 100 nF (C13) across it. More light means a lower
+voltage. The voltage is the mean of 50 ADC samples (11 dB attenuation) over about 100 ms and is
+mapped linearly from `LIGHT_DARK_MV` (level 0) to `LIGHT_BRIGHT_MV` (level 100).
+
+The level is relative, not lux: the phototransistor responds to near infrared, so the value
+depends on the light source (daylight and incandescent lamps give much more than LED lamps) and
+on the enclosure. The transistor saturates at about 68 µA of collector current.
+
+Revision 1 boards have no phototransistor and GPIO33 is not connected: set `LIGHT_ENABLED = False`
+in `config.py`. The pin is then not read and object `0x64` is not advertised. The board revision is
+not detected automatically.
+
+BTHome object `0x64` needs `bthome-ble` 3.20.0 or later in the receiver.
+
+To set the two limits, read the voltage with the sensor covered and in the brightest light that
+should still be distinguished:
+
+```sh
+mpremote connect /dev/ttyUSB0 exec "
+import machine, time
+adc = machine.ADC(machine.Pin(33), atten=machine.ADC.ATTN_11DB)
+for _ in range(60):
+    print(adc.read_uv() // 1000, 'mV')
+    time.sleep(1)
+"
+```
+
+Put the values into `config.py` and run `make deploy`.
 
 ### BME688
 
@@ -44,19 +78,20 @@ outside 300...1100 hPa (datasheet range) is a failed measurement; humidity is li
 
 ## Advertisement
 
-All stored values go out in one legacy advertisement (22 of 31 bytes). A value that does not exist
+All stored values go out in one legacy advertisement (24 of 31 bytes). A value that does not exist
 (its sensor has not answered yet, or its measurement failed `MEASURE_ATTEMPTS` times in a row) is
 left out of the frame.
 
 ```
 02 01 06            flags
-12 16 D2 FC         service data, UUID 0xFCD2 (BTHome)
+14 16 D2 FC         service data, UUID 0xFCD2 (BTHome)
 40                  device info: BTHome v2, not encrypted
 00 NN               packet id
 02 TT TT            temperature, sint16, 0.01 °C
 04 PP PP PP         pressure, uint24, 0.01 hPa
 0D MM MM            PM2.5, uint16, µg/m³
 2E HH               humidity, uint8, 1 %
+64 LL               light level, uint8, 0...100
 ```
 
 All multi-byte values are little-endian. The scan response data carries the complete local name
@@ -99,6 +134,7 @@ Bluetooth proxy in range).
 | PM1006 UART2 RX / TX  | GPIO16 / GPIO17 (9600 baud) |
 | PM1006 fan control    | GPIO12          |
 | I2C SDA / SCL         | GPIO21 / GPIO22 (100 kHz) |
+| Phototransistor PT1   | GPIO33 (ADC1)   |
 
 The BME688 address is set in `config.py` (`BME688_ADDR`, `0x76` or `0x77`). Check with
 `i2c.scan()` if unsure. Supply the BME688 module with 3.3 V.
@@ -115,7 +151,8 @@ the pins above against your revision.
 | `bthome.py`        | BTHome v2 frame encoder (no hardware dependencies). |
 | `pm1006.py`        | PM1006 driver. |
 | `bme688.py`        | BME688 driver (temperature, pressure, humidity). |
-| `config.py`        | Per-device settings: measurement intervals, advertising period, advertised name and appearance, BME688 address. |
+| `light.py`         | Light level from the phototransistor. |
+| `config.py`        | Per-device settings: measurement intervals, advertising period, advertised name and appearance, BME688 address, light level switch and limits. |
 | `Makefile`         | Compile, upload, package and reset targets. |
 
 ## Build and deploy
@@ -137,7 +174,7 @@ make deploy PORT=/dev/ttyACM0  # different serial port
 
 | Target    | Action |
 |-----------|--------|
-| `build`   | Compile `app`, `pm1006`, `bme688`, `bthome` and `config` to `.mpy` and copy `main.py`, all into `build/`. |
+| `build`   | Compile `app`, `pm1006`, `bme688`, `light`, `bthome` and `config` to `.mpy` and copy `main.py`, all into `build/`. |
 | `upload`  | Build, then copy the files from `build/` to the board. |
 | `pkg`     | Build, then pack the files from `build/` into `app.tgz`. |
 | `reset`   | Reset the board. |
@@ -152,7 +189,7 @@ Do not leave `.py` copies of the compiled modules on the device.
 - The settings in `config.py` are not validated; the limits are given in its comments. A value
   that cannot work shows up as a logged error of the job that uses it, or as a fatal error at
   boot (see below).
-- Both sensor drivers have the same interface: `await measure()` returns a dict of values or raises
+- The sensor drivers have the same interface: `await measure()` returns a dict of values or raises
   `OSError`. Any failed measurement (I2C error, no valid UART frame, value out of range, or any
   other exception) is logged in one line. The last result stays in the frame until
   `MEASURE_ATTEMPTS` (3) measurements in a row have failed; then it is dropped and no longer
@@ -162,8 +199,9 @@ Do not leave `.py` copies of the compiled modules on the device.
 - A fatal error in `main()` prints the traceback, waits 10 s and resets the board.
 - A hardware watchdog (180 s) is started first and fed every 10 s by a dedicated job, which also
   supervises the application: if, within `MEASURE_ATTEMPTS` + 1 times the longer of
-  `ENV_INTERVAL_S` and `PM25_INTERVAL_S` (40 min by default), no measurement of either sensor has
-  succeeded or the advertised data have not been updated without an error, it resets the board.
+  `ENV_INTERVAL_S` and `PM25_INTERVAL_S` (40 min by default), no measurement of the PM1006 or
+  BME688 has succeeded or the advertised data have not been updated without an error, it resets
+  the board. The light level does not count, because the ADC returns a value in any case.
   If the event loop is blocked, the job does not run and the hardware watchdog resets the board.
   The watchdog cannot be stopped: after Ctrl-C in the REPL the board resets 180 s later.
 - The CPU frequency is set to 80 MHz (`CPU_FREQ_HZ` in `app.py`) at start-up, before the
