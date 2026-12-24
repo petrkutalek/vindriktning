@@ -20,12 +20,13 @@ Target: MicroPython 1.29 on ESP32.
 | PT1     | light level (0...100, no unit)           | `0x64`        | 120 s            |
 
 The measurements run as independent `asyncio` tasks at their own intervals, so the ~29 s fan
-spin-up and sampling of the PM1006 does not delay the BME688 readings. A BME688 measurement
+spin-up and sampling of the PM1006 does not delay the BME688 and light
+readings. A BME688 measurement
 waits until the fan run is over, because the airflow would disturb it, and the fan cannot start
 during a BME688 measurement either. Each task stores its latest result and hands the stored values to
 the BLE controller, which advertises them every `ADV_PERIOD_S` seconds (5 s by default) in one
-frame, independently of the measurement intervals. A third task feeds the watchdog (see Runtime
-behaviour). Gas resistance is not measured; the BME688 gas heater stays off.
+frame, independently of the measurement intervals. A separate task feeds the watchdog (see
+Runtime behaviour). Gas resistance is not measured; the BME688 gas heater stays off.
 
 ### PM2.5
 
@@ -46,6 +47,21 @@ depends on the light source (daylight and incandescent lamps give much more than
 on the enclosure. The transistor saturates at about 68 µA of collector current.
 
 BTHome object `0x64` needs `bthome-ble` 3.20.0 or later in the receiver.
+
+To set the two limits, read the voltage with the sensor covered and in the brightest light that
+should still be distinguished:
+
+```sh
+mpremote connect /dev/ttyUSB0 exec "
+import machine, time
+adc = machine.ADC(machine.Pin(33), atten=machine.ADC.ATTN_11DB)
+for _ in range(60):
+    print(adc.read_uv() // 1000, 'mV')
+    time.sleep(1)
+"
+```
+
+Put the values into `config.py` and run `make deploy`.
 
 ### BME688
 
@@ -180,7 +196,8 @@ Do not leave `.py` copies of the compiled modules on the device.
 - A hardware watchdog (180 s) is started first and fed every 10 s by a dedicated job, which also
   supervises the application: if, within `MEASURE_ATTEMPTS` + 1 times the longer of
   `ENV_INTERVAL_S` and `PM25_INTERVAL_S` (40 min by default), no measurement of the PM1006 or
-  BME688 has succeeded or the advertised data have not been updated without an error, it resets the board.
+  BME688 has succeeded or the advertised data have not been updated without an error, it resets
+  the board. The light level does not count, because the ADC returns a value in any case.
   If the event loop is blocked, the job does not run and the hardware watchdog resets the board.
   The watchdog cannot be stopped: after Ctrl-C in the REPL the board resets 180 s later.
 - The CPU frequency is set to 80 MHz (`CPU_FREQ_HZ` in `app.py`) at start-up, before the
