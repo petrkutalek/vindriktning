@@ -15,12 +15,15 @@ from config import (
     ADV_PERIOD_S,
     BME688_ADDR,
     ENV_INTERVAL_S,
+    LIGHT_BRIGHT_MV,
+    LIGHT_DARK_MV,
     MEASURE_ATTEMPTS,
     PM25_INTERVAL_S,
 )
+from light import Light
 from pm1006 import BAUDRATE, PM1006
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 # Board wiring (LaskaKit ESP-VINDRIKTNING ESP-32 I2C).
 PIN_FAN = 12
@@ -28,6 +31,8 @@ PIN_PM_RX = 16
 PIN_PM_TX = 17
 PIN_I2C_SDA = 21
 PIN_I2C_SCL = 22
+# ADC1
+PIN_LIGHT = 33
 I2C_FREQ_HZ = 100_000
 
 # Lower than the default to reduce the heat the BME688 picks up from the ESP32.
@@ -102,10 +107,12 @@ class Readings:
         # The start counts as a success.
         self._last_success = time.ticks_ms()
 
-    def store(self, name, values):
+    def store(self, name, values, supervised=True):
+        """supervised: the success counts for since_success_ms()."""
         self._values[name] = values
         self._failures[name] = 0
-        self._last_success = time.ticks_ms()
+        if supervised:
+            self._last_success = time.ticks_ms()
 
     def fail(self, name):
         self._failures[name] = self._failures.get(name, 0) + 1
@@ -114,7 +121,7 @@ class Readings:
             print(name, "dropped after", self._failures[name], "failed measurements")
 
     def since_success_ms(self):
-        """Time since the last successful measurement of any sensor."""
+        """Time since the last successful measurement of a supervised sensor."""
         return time.ticks_diff(time.ticks_ms(), self._last_success)
 
     def merged(self):
@@ -134,15 +141,15 @@ async def sample(name, sensor, readings, advertiser):
         readings.fail(name)
     else:
         print(name, values)
-        readings.store(name, values)
+        readings.store(name, values, sensor.supervised)
     # Free memory after the measurement, which allocates the most.
     gc.collect()
     advertiser.update(**readings.merged())
 
 
 async def supervise(name, wdt, readings, advertiser, limit_ms):
-    """Feed the hardware watchdog; reset the board unless, within limit_ms, a measurement of any
-    sensor has succeeded and the advertiser has been updated without an error.
+    """Feed the hardware watchdog; reset the board unless, within limit_ms, a measurement of a
+    supervised sensor has succeeded and the advertiser has been updated without an error.
 
     The watchdog is not fed when the event loop is blocked or this job keeps failing.
     """
@@ -192,6 +199,9 @@ def init(wdt):
         freq=I2C_FREQ_HZ,
     )
 
+    # 11 dB attenuation: the widest input range.
+    adc = machine.ADC(machine.Pin(PIN_LIGHT), atten=machine.ADC.ATTN_11DB)
+
     ble = bluetooth.BLE()
     ble.active(True)
     mac = ":".join(f"{b:02X}" for b in ble.config("mac")[1])
@@ -207,9 +217,11 @@ def init(wdt):
     limit_ms = (MEASURE_ATTEMPTS + 1) * max(ENV_INTERVAL_S, PM25_INTERVAL_S) * 1_000
     pm1006 = PM1006(uart, fan, air_lock)
     bme688 = BME688(i2c, BME688_ADDR, air_lock)
+    light = Light(adc, LIGHT_DARK_MV, LIGHT_BRIGHT_MV)
     return [
         every("PM25", PM25_INTERVAL_S, sample, pm1006, readings, advertiser),
         every("ENV", ENV_INTERVAL_S, sample, bme688, readings, advertiser),
+        every("LIGHT", ENV_INTERVAL_S, sample, light, readings, advertiser),
         every("WATCHDOG", WDT_FEED_PERIOD_S, supervise, wdt, readings, advertiser, limit_ms),
     ]
 

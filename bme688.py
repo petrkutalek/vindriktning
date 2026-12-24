@@ -46,6 +46,8 @@ class BME688:
     results are not identical to the integer variant.
     """
 
+    supervised = True
+
     def __init__(self, i2c, addr, air_lock):
         self._i2c = i2c
         self._addr = addr

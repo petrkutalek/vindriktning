@@ -1,7 +1,8 @@
 # The values are not validated at boot; keep them within the limits given here.
 
 # Measurement intervals in whole seconds (integers). PM25_INTERVAL_S: at least 30, longer than
-# one PM2.5 measurement (about 29 s). ENV_INTERVAL_S: at least 1.
+# one PM2.5 measurement (about 29 s). ENV_INTERVAL_S: at least 1
+# (BME688 and light).
 # (MEASURE_ATTEMPTS + 1) times the longer interval must stay under 6 days (range of ticks_ms).
 PM25_INTERVAL_S = 600
 ENV_INTERVAL_S = 120
@@ -21,6 +22,11 @@ ADV_PERIOD_S = 5
 # ADV_NAME: string, at most 25 bytes in UTF-8. ADV_APPEARANCE: integer, 0..0xFFFF.
 ADV_NAME = "Vindriktning"
 ADV_APPEARANCE = 0x0542
+
+# Voltage on the phototransistor pin in mV which gives light level 0 (dark) and 100 (bright).
+# Integers, LIGHT_BRIGHT_MV < LIGHT_DARK_MV.
+LIGHT_DARK_MV = 3100
+LIGHT_BRIGHT_MV = 150
 
 # BME688 I2C address: 0x76 (SDO to GND) or 0x77 (SDO to VDDIO)
 BME688_ADDR = 0x77
