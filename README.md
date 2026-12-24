@@ -46,6 +46,10 @@ The level is relative, not lux: the phototransistor responds to near infrared, s
 depends on the light source (daylight and incandescent lamps give much more than LED lamps) and
 on the enclosure. The transistor saturates at about 68 µA of collector current.
 
+Revision 1 boards have no phototransistor and GPIO33 is not connected: set `LIGHT_ENABLED = False`
+in `config.py`. The pin is then not read and object `0x64` is not advertised. The board revision is
+not detected automatically.
+
 BTHome object `0x64` needs `bthome-ble` 3.20.0 or later in the receiver.
 
 To set the two limits, read the voltage with the sensor covered and in the brightest light that
@@ -148,7 +152,7 @@ the pins above against your revision.
 | `pm1006.py`        | PM1006 driver. |
 | `bme688.py`        | BME688 driver (temperature, pressure, humidity). |
 | `light.py`         | Light level from the phototransistor. |
-| `config.py`        | Per-device settings: measurement intervals, advertising period, advertised name and appearance, BME688 address, light level limits. |
+| `config.py`        | Per-device settings: measurement intervals, advertising period, advertised name and appearance, BME688 address, light level switch and limits. |
 | `Makefile`         | Compile, upload, package and reset targets. |
 
 ## Build and deploy

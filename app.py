@@ -17,6 +17,7 @@ from config import (
     ENV_INTERVAL_S,
     LIGHT_BRIGHT_MV,
     LIGHT_DARK_MV,
+    LIGHT_ENABLED,
     MEASURE_ATTEMPTS,
     PM25_INTERVAL_S,
 )
@@ -199,9 +200,6 @@ def init(wdt):
         freq=I2C_FREQ_HZ,
     )
 
-    # 11 dB attenuation: the widest input range.
-    adc = machine.ADC(machine.Pin(PIN_LIGHT), atten=machine.ADC.ATTN_11DB)
-
     ble = bluetooth.BLE()
     ble.active(True)
     mac = ":".join(f"{b:02X}" for b in ble.config("mac")[1])
@@ -217,13 +215,17 @@ def init(wdt):
     limit_ms = (MEASURE_ATTEMPTS + 1) * max(ENV_INTERVAL_S, PM25_INTERVAL_S) * 1_000
     pm1006 = PM1006(uart, fan, air_lock)
     bme688 = BME688(i2c, BME688_ADDR, air_lock)
-    light = Light(adc, LIGHT_DARK_MV, LIGHT_BRIGHT_MV)
-    return [
+    tasks = [
         every("PM25", PM25_INTERVAL_S, sample, pm1006, readings, advertiser),
         every("ENV", ENV_INTERVAL_S, sample, bme688, readings, advertiser),
-        every("LIGHT", ENV_INTERVAL_S, sample, light, readings, advertiser),
         every("WATCHDOG", WDT_FEED_PERIOD_S, supervise, wdt, readings, advertiser, limit_ms),
     ]
+    if LIGHT_ENABLED:
+        # 11 dB attenuation: the widest input range.
+        adc = machine.ADC(machine.Pin(PIN_LIGHT), atten=machine.ADC.ATTN_11DB)
+        light = Light(adc, LIGHT_DARK_MV, LIGHT_BRIGHT_MV)
+        tasks.append(every("LIGHT", ENV_INTERVAL_S, sample, light, readings, advertiser))
+    return tasks
 
 
 def main():

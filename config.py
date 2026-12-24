@@ -23,6 +23,10 @@ ADV_PERIOD_S = 5
 ADV_NAME = "Vindriktning"
 ADV_APPEARANCE = 0x0542
 
+# True if the board has the phototransistor (revision 3.0). Set False for revision 1, where the
+# pin is not connected and the reading would be meaningless.
+LIGHT_ENABLED = True
+
 # Voltage on the phototransistor pin in mV which gives light level 0 (dark) and 100 (bright).
 # Integers, LIGHT_BRIGHT_MV < LIGHT_DARK_MV.
 LIGHT_DARK_MV = 3100
